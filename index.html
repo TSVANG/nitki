@@ -402,8 +402,37 @@
         .diff-cards, .modal-content { touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
         .menu-container, .diff-cards, .modal-content { scrollbar-width: none; -ms-overflow-style: none; }
         .menu-container::-webkit-scrollbar, .diff-cards::-webkit-scrollbar, .modal-content::-webkit-scrollbar { display: none; width: 0; height: 0; }
+        .diff-cards { grid-auto-rows: minmax(min-content, 1fr); }
+        .diff-card { min-width: 0; }
+        @media (max-width: 639px) {
+            .diff-card { padding: 6px 4px; }
+            .diff-card > div:not(.mode-level-badge) { width: 28px; height: 28px; margin-bottom: 3px; }
+            .diff-card > div:not(.mode-level-badge) svg { width: 21px; height: 21px; }
+        }
+        @media (max-height: 700px) {
+            .menu-container { padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+            .menu-container h1 { font-size: 26px; line-height: 1.1; margin-bottom: 4px; }
+            .menu-container > div:first-child > p { margin-bottom: 8px; }
+            .menu-container > div:first-child > div:first-of-type { margin-bottom: 8px; gap: 12px; }
+            .menu-container > div:first-child > div:first-of-type > button { width: 36px; height: 36px; padding: 6px; border-radius: 12px; }
+            .menu-container > div:first-child > div:first-of-type > button > span { font-size: 24px; line-height: 1; }
+            .daily-banner { padding: 8px 12px; margin-bottom: 8px; border-radius: 16px; }
+            .daily-banner h2 { font-size: 14px; }
+            #dailyStreak { font-size: 20px; }
+            #dailySubtext { font-size: 9px; }
+            .diff-cards { gap: 6px; padding-bottom: 0; grid-auto-rows: minmax(76px, 1fr); }
+            .diff-card { padding: 4px; justify-content: center; }
+            .diff-card > div:not(.mode-level-badge) { width: 22px; height: 22px; margin-bottom: 2px; border-radius: 7px; }
+            .diff-card > div:not(.mode-level-badge) svg { width: 16px; height: 16px; }
+            .diff-card h3 { font-size: 11px; line-height: 1.1; }
+            .diff-card p { font-size: 9px; line-height: 1.05; }
+            .mode-level-badge { top: 4px; right: 4px; padding: 2px 4px; font-size: 9px; }
+        }
         .modal-content { max-height: calc(100% - max(16px, env(safe-area-inset-top)) - max(16px, env(safe-area-inset-bottom))); }
-        @media (max-height: 520px) {
+        @media (max-height: 520px) and (orientation: landscape) {
+            .diff-cards { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+        }
+        @media (max-height: 360px) {
             .menu-container { overflow-y: auto; touch-action: pan-y; }
             .diff-cards { flex: 1 0 auto; overflow-y: visible; }
         }
