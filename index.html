@@ -4,18 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>Узлы и Точки | Эволюция</title>
-    <!-- Инициализация VK Bridge SDK -->
-    <script src="https://unpkg.com/@vkontakte/vk-bridge/dist/browser.min.js"></script>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        // ВАЖНО: Конфигурация Tailwind должна идти ПОСЛЕ подключения скрипта CDN,
-        // иначе CDN перезаписывает объект tailwind и игнорирует darkMode: 'class'!
-        tailwind.config = {
-            darkMode: 'class'
-        };
-    </script>
+    <script defer src="assets/vk-bridge.min.js"></script>
+    <link rel="stylesheet" href="assets/ui.css">
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;800;900&display=swap');
         
         * {
             -webkit-user-select: none;
@@ -404,6 +395,21 @@
             text-align: center;
             line-height: 1.1;
         }
+        .diff-card:disabled { opacity: .65; cursor: default; transform: none; }
+        .diff-card h3 { font-size: 16px; white-space: normal; }
+        .diff-card p { font-size: 14px; }
+        .diff-card { font: inherit; color: inherit; }
+        .mode-level-badge { font-size: 12px; }
+        #syncStatus { font-size: 14px; min-height: 22px; margin: 8px 0; }
+        #syncRetry { font: inherit; color: #60a5fa; text-decoration: underline; margin-left: 8px; }
+        #playButton { max-width: 420px; margin: 8px auto 16px; display: block; }
+        .screen { height: 100%; height: 100dvh; touch-action: pan-y; }
+        .modal-content { max-height: calc(100% - 32px); overflow-y: auto; touch-action: pan-y; }
+        .diff-cards { touch-action: pan-y; }
+        .menu-container { padding-top: max(100px, env(safe-area-inset-top)); }
+        #topNavButtons .menu-only { display: none !important; }
+        .menu-actions { position: absolute; top: max(16px, env(safe-area-inset-top)); right: 16px; display: flex; gap: 12px; }
+        @media (max-height: 600px) { .menu-container { padding-top: 80px; } }
     </style>
 </head>
 <body class="dark">
@@ -453,22 +459,16 @@
     <div id="toastContainer"></div>
 
     <div id="menuScreen" class="screen active">
+        <div class="menu-actions">
+            <button class="icon-btn btn-sfx" onclick="game.showAchievements()" aria-label="Достижения">🏅</button>
+            <button class="icon-btn btn-sfx" onclick="game.showSettings()" aria-label="Настройки">⚙️</button>
+        </div>
         <div class="menu-container">
             <div class="flex-shrink-0 px-2">
                 <h1 class="text-3xl md:text-5xl font-black text-slate-800 dark:text-white mb-1 md:mb-2 tracking-tight">УЗЛЫ И ТОЧКИ</h1>
                 <p class="text-slate-600 dark:text-slate-300 mb-4 md:mb-6 font-medium tracking-widest text-[9px] md:text-sm">ЭВОЛЮЦИЯ ГОЛОВОЛОМОК</p>
                 
-                <div class="flex justify-center gap-4 mb-4 md:mb-6 mx-auto w-full px-2">
-                    <button class="bg-[#F1F5F9] dark:bg-slate-800 p-4 md:p-5 rounded-2xl shadow-sm border border-slate-300 dark:border-slate-700 flex items-center justify-center hover:scale-105 transition hover:shadow-md btn-sfx aspect-square w-16 h-16 md:w-20 md:h-20" onclick="game.showAchievements()">
-                        <span class="text-3xl md:text-4xl opacity-80 dark:opacity-100">🏅</span>
-                    </button>
-                    <button class="bg-[#F1F5F9] dark:bg-slate-800 p-4 md:p-5 rounded-2xl shadow-sm border border-slate-300 dark:border-slate-700 flex items-center justify-center hover:scale-105 transition hover:shadow-md btn-sfx aspect-square w-16 h-16 md:w-20 md:h-20" onclick="game.showSettings()">
-                        <span class="text-3xl md:text-4xl opacity-80 dark:opacity-100">⚙️</span>
-                    </button>
-                    <button class="bg-[#F1F5F9] dark:bg-slate-800 p-4 md:p-5 rounded-2xl shadow-sm border border-slate-300 dark:border-slate-700 flex items-center justify-center hover:scale-105 transition hover:shadow-md btn-sfx aspect-square w-16 h-16 md:w-20 md:h-20" onclick="game.showGamesCatalog()">
-                        <span class="text-3xl md:text-4xl opacity-80 dark:opacity-100">🎮</span>
-                    </button>
-                </div>
+                <p class="text-sm text-slate-600 dark:text-slate-300 mb-4">Перетаскивайте точки, чтобы распутать все линии.</p>
 
                 <div id="dailyBanner" class="daily-banner btn-sfx" onclick="game.startDaily()">
                     <div class="flex-1 pr-2 min-w-0">
@@ -482,6 +482,9 @@
                 </div>
             </div>
 
+            <p id="syncStatus" role="status" aria-live="polite">Загрузка прогресса…</p>
+            <button id="syncRetry" onclick="game.initializeVK()" hidden>Повторить синхронизацию</button>
+            <button id="playButton" class="btn-primary btn-sfx" onclick="game.continueGame()">Начать игру</button>
             <div class="diff-cards" id="modesContainer"></div>
         </div>
     </div>
@@ -542,18 +545,8 @@
                 </button>
             </div>
 
-            <!-- Tester Panel (Hidden) -->
-            <div class="mb-6 mt-4 p-4 bg-slate-200 dark:bg-slate-700 rounded-xl border border-slate-300 dark:border-slate-600 text-left" style="display: none;">
-                <h3 class="font-bold text-slate-800 dark:text-white mb-2 text-sm">Панель Тестировщика</h3>
-                <button class="w-full bg-red-500 hover:bg-red-600 text-white rounded p-2 mb-3 font-bold text-sm transition btn-sfx" onclick="game.resetProgress()">Обнулить прогресс</button>
-                <div class="flex gap-2">
-                    <select id="testMode" class="flex-1 p-2 rounded border border-slate-300 dark:border-slate-600 dark:bg-slate-800 dark:text-white text-sm font-semibold"></select>
-                    <input type="number" id="testLevel" class="w-16 p-2 rounded border border-slate-300 dark:border-slate-600 dark:bg-slate-800 dark:text-white text-center text-sm font-semibold" value="1" min="1">
-                    <button class="bg-blue-500 hover:bg-blue-600 text-white rounded p-2 font-bold text-sm transition btn-sfx" onclick="game.setTestLevel()">OK</button>
-                </div>
-            </div>
-
             <button class="btn-primary btn-sfx" onclick="game.showMenu()">Сохранить и закрыть</button>
+            <button class="btn-primary btn-sfx" onclick="game.showGamesCatalog()">Другие игры</button>
         </div>
     </div>
 
@@ -659,16 +652,25 @@
                 };
                 
                 this.bgm = new Audio();
+                this.bgm.preload = 'metadata';
                 this.bgm.loop = false;
                 this.bgm.addEventListener('ended', () => this.playNextBGM());
                 
                 this.stretchAudio = new Audio('rezina.mp3');
                 this.stretchAudio.loop = true;
+                this.stretchAudio.preload = 'auto';
                 this.isStretching = false;
 
                 this.musicVol = 0.5;
                 this.sfxVol = 0.5;
                 this.bgmStarted = false;
+                this.bgmPending = false;
+                this.sfxPool = {};
+                for (const src of Object.values(this.sfxMap).flat()) {
+                    const sound = new Audio(src);
+                    sound.preload = 'auto';
+                    this.sfxPool[src] = sound;
+                }
             }
             
             updateVolumes(m, s) {
@@ -682,12 +684,14 @@
                 let track = this.musicPool[Math.floor(Math.random() * this.musicPool.length)];
                 this.bgm.src = track;
                 this.bgm.volume = this.musicVol;
-                this.bgm.play().catch(e => console.log('BGM wait interaction'));
+                this.bgmPending = true;
+                this.bgm.play().then(() => { this.bgmStarted = true; }).catch(() => {
+                    this.bgmStarted = false;
+                }).finally(() => { this.bgmPending = false; });
             }
             
             startBGM() {
-                if (!this.bgmStarted && this.musicVol > 0) {
-                    this.bgmStarted = true;
+                if (!this.bgmStarted && !this.bgmPending && this.musicVol > 0 && !document.hidden) {
                     this.playNextBGM();
                 }
             }
@@ -697,7 +701,8 @@
                 let list = this.sfxMap[type];
                 if (!list) return;
                 let src = list[Math.floor(Math.random() * list.length)];
-                let a = new Audio(src);
+                let a = this.sfxPool[src];
+                a.currentTime = 0;
                 a.volume = this.sfxVol;
                 a.play().catch(e => {});
             }
@@ -742,6 +747,14 @@
                 this.isSavingToCloud = false;
                 this.pendingCloudData = null;
                 this.cloudSaveTimer = null;
+                this.syncPromise = null;
+                this.initPromise = null;
+                this.retryTimer = null;
+                this.retryDelay = 1500;
+                this.startupPending = true;
+                this.inVK = new URLSearchParams(location.search).has('vk_user_id') ||
+                    new URLSearchParams(location.search).has('vk_app_id') ||
+                    Boolean(window.vkBridge && (vkBridge.isWebView?.() || vkBridge.isEmbedded?.()));
 
                 // Определяем ключ localStorage с привязкой к vk_user_id (если доступен)
                 const urlParams = new URLSearchParams(window.location.search);
@@ -773,13 +786,10 @@
                 this.bindClickSounds();
                 this.loop();
                 
-                const initAudio = () => {
-                    this.audio.startBGM();
-                    window.removeEventListener('click', initAudio);
-                    window.removeEventListener('touchstart', initAudio);
-                };
+                const initAudio = () => this.audio.startBGM();
                 window.addEventListener('click', initAudio);
-                window.addEventListener('touchstart', initAudio);
+                window.addEventListener('touchend', initAudio, { passive: true });
+                window.addEventListener('keydown', initAudio);
             }
 
             bindClickSounds() {
@@ -822,6 +832,11 @@
                 p.daily = (p.daily && typeof p.daily === 'object') ? { ...def.daily, ...p.daily } : { ...def.daily };
                 p.settings = (p.settings && typeof p.settings === 'object') ? { ...def.settings, ...p.settings } : { ...def.settings };
                 if (p.settings.theme !== 'light' && p.settings.theme !== 'dark') p.settings.theme = 'dark';
+                for (const mode of MODES) p.progress[mode.id] = Math.max(1, Math.min(100000, parseInt(p.progress[mode.id]) || 1));
+                for (const key of ['music', 'sound']) {
+                    const value = Number(p.settings[key]);
+                    p.settings[key] = Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 50;
+                }
                 p.updatedAt = Number(p.updatedAt) || 0;
                 p.resetTimestamp = Number(p.resetTimestamp) || 0;
                 return p;
@@ -830,7 +845,7 @@
             loadLocalPlayer() {
                 let saved = null;
                 try {
-                    let raw = localStorage.getItem(this.localStorageKey) || localStorage.getItem(STORAGE_KEY);
+                    let raw = localStorage.getItem(this.localStorageKey);
                     if (raw) saved = JSON.parse(raw);
                 } catch (e) {
                     console.warn('LocalStorage read warning:', e);
@@ -846,16 +861,16 @@
                 let cloud = this.normalizePlayer(cloudRaw);
 
                 // Если на одной из платформ был сделан явный сброс прогресса позже сохранений другой платформы
-                if (cloud.resetTimestamp > local.updatedAt && cloud.resetTimestamp > local.resetTimestamp) {
+                if (cloud.resetTimestamp > local.resetTimestamp) {
                     return cloud;
                 }
-                if (local.resetTimestamp > cloud.updatedAt && local.resetTimestamp > cloud.resetTimestamp) {
+                if (local.resetTimestamp > cloud.resetTimestamp) {
                     return local;
                 }
 
                 let merged = this.getDefaultPlayer();
                 merged.resetTimestamp = Math.max(local.resetTimestamp, cloud.resetTimestamp);
-                merged.updatedAt = Math.max(local.updatedAt, cloud.updatedAt, Date.now());
+                merged.updatedAt = Math.max(local.updatedAt, cloud.updatedAt);
 
                 // Берем максимальный уровень и опыт игрока
                 if (cloud.level > local.level) {
@@ -913,82 +928,134 @@
                 return merged;
             }
 
+            setSyncStatus(message, retry = false) {
+                document.getElementById('syncStatus').textContent = message;
+                document.getElementById('syncRetry').hidden = !retry;
+            }
+
+            bridgeSend(method, params) {
+                return new Promise((resolve, reject) => {
+                    const timer = setTimeout(() => reject(new Error(method + ' timeout')), 8000);
+                    Promise.resolve().then(() => vkBridge.send(method, params)).then(
+                        data => { clearTimeout(timer); resolve(data); },
+                        error => { clearTimeout(timer); reject(error); }
+                    );
+                });
+            }
+
+            scheduleSyncRetry() {
+                if (this.retryTimer || !this.inVK) return;
+                this.retryTimer = setTimeout(() => {
+                    this.retryTimer = null;
+                    if (!this.vkInitialized) this.initializeVK();
+                    else if (!this.cloudSyncComplete) this.syncFromCloud();
+                    else this.flushCloudSave();
+                }, this.retryDelay);
+                this.retryDelay = Math.min(this.retryDelay * 2, 30000);
+            }
+
+            async initializeVK() {
+                if (this.initPromise) return this.initPromise;
+                this.initPromise = (async () => {
+                    if (!this.inVK) {
+                        this.startupPending = false;
+                        this.setSyncStatus('Прогресс на этом устройстве. Для синхронизации откройте игру в VK.');
+                        this.renderMenu();
+                        return;
+                    }
+                    try {
+                        this.setSyncStatus('Синхронизация с VK…');
+                        if (!window.vkBridge) throw new Error('VK Bridge unavailable');
+                        if (!this.vkInitialized) {
+                            await this.bridgeSend('VKWebAppInit');
+                            this.vkInitialized = true;
+                        }
+                        await this.syncFromCloud();
+                        if (this.cloudSyncComplete && !this.player.isPremium && !this.hasBanner && !this.bannerRequested &&
+                            (this.player.progress[MODES[0].id] || 1) >= 11) {
+                            this.bannerRequested = true;
+                            this.bridgeSend('VKWebAppShowBannerAd', { banner_location: 'bottom' }).then(data => {
+                                if (data.result) { this.hasBanner = true; this.resize(); }
+                            }).catch(() => {}).finally(() => { this.bannerRequested = false; });
+                        }
+                    } catch (error) {
+                        console.warn('VK init:', error);
+                        this.setSyncStatus('Нет связи с VK. Прогресс пока сохранён на устройстве.', true);
+                        this.scheduleSyncRetry();
+                    } finally {
+                        this.startupPending = false;
+                        this.renderMenu();
+                    }
+                })();
+                try { await this.initPromise; } finally { this.initPromise = null; }
+            }
+
             async syncFromCloud() {
-                if (!window.vkBridge || !this.vkInitialized) return;
-                try {
-                    let res = await vkBridge.send('VKWebAppStorageGet', { keys: [STORAGE_KEY] });
-                    let vkData = res && Array.isArray(res.keys) ? res.keys.find(k => k.key === STORAGE_KEY)?.value : null;
-                    
-                    if (vkData) {
-                        let parsed = JSON.parse(vkData);
-                        if (parsed && typeof parsed === 'object') {
+                if (!this.inVK || !window.vkBridge || !this.vkInitialized) return;
+                if (this.syncPromise) return this.syncPromise;
+                this.syncPromise = (async () => {
+                    this.cloudSyncComplete = false;
+                    try {
+                        // A failed read must NEVER authorize a write over the remote save.
+                        if (this.cloudWritePromise) await this.cloudWritePromise.catch(() => {});
+                        const res = await this.bridgeSend('VKWebAppStorageGet', { keys: [STORAGE_KEY] });
+                        const entry = res?.keys?.find(k => k.key === STORAGE_KEY);
+                        if (!entry || typeof entry.value !== 'string') throw new Error('Invalid storage response');
+                        if (entry.value) {
+                            const parsed = JSON.parse(entry.value);
+                            if (!parsed || typeof parsed !== 'object' || !parsed.level) throw new Error('Invalid cloud save');
                             this.player = this.mergePlayerData(this.player, parsed);
                         }
+                        this.cloudSyncComplete = true;
+                        this.retryDelay = 1500;
+                        this.updateDailyState(false);
+                        this.applySettingsToUI();
+                        this.savePlayer(true);
+                    } catch (error) {
+                        console.warn('VK cloud read:', error);
+                        this.setSyncStatus('Облако недоступно. Прогресс пока сохранён на устройстве.', true);
+                        this.scheduleSyncRetry();
                     }
-                } catch (e) {
-                    console.warn('VKWebAppStorageGet warning:', e);
-                }
-
-                this.cloudSyncComplete = true;
-                this.updateDailyState(false);
-                this.applySettingsToUI();
-                this.updateUIPlayer();
-                if (this.state === 'menu') this.renderMenu();
-                if (this.state === 'achievements') this.showAchievements();
-                if (this.state === 'settings') this.updatePremiumButton();
-                this.savePlayer(true);
+                })();
+                try { await this.syncPromise; } finally { this.syncPromise = null; }
             }
-            
+
             savePlayer(immediateCloud = true) {
                 this.player.updatedAt = Date.now();
-                let dataStr = JSON.stringify(this.player);
-                
-                // Безопасное сохранение в localStorage (не блокирует выполнение в закрытых WebView)
-                try {
-                    localStorage.setItem(this.localStorageKey, dataStr);
-                    localStorage.setItem(STORAGE_KEY, dataStr);
-                } catch (e) {
-                    console.warn('LocalStorage write warning:', e);
-                }
-                
+                const dataStr = JSON.stringify(this.player);
+                try { localStorage.setItem(this.localStorageKey, dataStr); }
+                catch (error) { this.setSyncStatus('Локальное сохранение недоступно. Не закрывайте игру до синхронизации.', true); }
                 this.updateUIPlayer();
                 if (this.state === 'menu') this.renderMenu();
-
-                // Отправляем в облако VK только после того, как первичная синхронизация завершена
-                if (this.cloudSyncComplete && window.vkBridge && this.vkInitialized) {
-                    this.pendingCloudData = dataStr;
-                    if (this.cloudSaveTimer) {
-                        clearTimeout(this.cloudSaveTimer);
-                        this.cloudSaveTimer = null;
-                    }
-                    if (immediateCloud) {
-                        this.flushCloudSave();
-                    } else {
-                        this.cloudSaveTimer = setTimeout(() => this.flushCloudSave(), 250);
-                    }
-                }
+                if (!this.inVK) return;
+                this.pendingCloudData = dataStr;
+                clearTimeout(this.cloudSaveTimer);
+                if (immediateCloud) this.flushCloudSave();
+                else this.cloudSaveTimer = setTimeout(() => this.flushCloudSave(), 250);
             }
 
             async flushCloudSave() {
-                if (!this.cloudSyncComplete || !window.vkBridge || !this.vkInitialized || !this.pendingCloudData) return;
-                if (this.isSavingToCloud) return;
-
+                if (!this.cloudSyncComplete || !window.vkBridge || !this.vkInitialized || !this.pendingCloudData || this.isSavingToCloud) return;
                 this.isSavingToCloud = true;
                 const payload = this.pendingCloudData;
                 this.pendingCloudData = null;
-
+                let failed = false;
                 try {
-                    await vkBridge.send('VKWebAppStorageSet', {
-                        key: STORAGE_KEY,
-                        value: payload
-                    });
-                } catch (e) {
-                    console.warn('VK Save Error:', e);
+                    this.setSyncStatus('Сохраняем в VK…');
+                    this.cloudWritePromise = this.bridgeSend('VKWebAppStorageSet', { key: STORAGE_KEY, value: payload });
+                    const result = await this.cloudWritePromise;
+                    if (result?.result !== true) throw new Error('Storage write not confirmed');
+                    this.retryDelay = 1500;
+                    this.setSyncStatus('Прогресс синхронизирован с VK');
+                } catch (error) {
+                    failed = true;
+                    this.pendingCloudData = this.pendingCloudData || payload;
+                    this.setSyncStatus('Сохранено на устройстве. Ожидаем связь с VK.', true);
+                    this.scheduleSyncRetry();
                 } finally {
+                    this.cloudWritePromise = null;
                     this.isSavingToCloud = false;
-                    if (this.pendingCloudData) {
-                        this.flushCloudSave();
-                    }
+                    if (!failed && this.pendingCloudData) this.flushCloudSave();
                 }
             }
 
@@ -1015,7 +1082,7 @@
             resetProgress() {
                 try {
                     localStorage.removeItem(this.localStorageKey);
-                    localStorage.removeItem(STORAGE_KEY);
+                    // Do not remove another account’s local cache.
                 } catch (e) {}
 
                 let now = Date.now();
@@ -1044,21 +1111,6 @@
                 t.innerHTML = `<div>Прогресс сброшен</div>`;
                 document.getElementById('toastContainer').appendChild(t);
                 setTimeout(() => { t.classList.add('hiding'); setTimeout(() => t.remove(), 300); }, 2000);
-            }
-
-            setTestLevel() {
-                let modeId = document.getElementById('testMode').value;
-                let lvl = parseInt(document.getElementById('testLevel').value);
-                if (lvl > 0 && modeId) {
-                    this.player.progress[modeId] = lvl;
-                    this.savePlayer(true);
-                    this.showMenu();
-                    let t = document.createElement('div');
-                    t.className = 'toast';
-                    t.innerHTML = `<div>Уровень ${lvl} установлен!</div>`;
-                    document.getElementById('toastContainer').appendChild(t);
-                    setTimeout(() => { t.classList.add('hiding'); setTimeout(() => t.remove(), 300); }, 2000);
-                }
             }
 
             updatePremiumButton() {
@@ -1109,6 +1161,7 @@
                 this.player.settings[type] = parseInt(val);
                 document.getElementById(`${type}ValTxt`).innerText = `${val}%`;
                 this.audio.updateVolumes(this.player.settings.music, this.player.settings.sound);
+                this.audio.startBGM();
                 this.savePlayer(false);
             }
 
@@ -1329,10 +1382,28 @@
                 document.getElementById('uiXpText').innerText = `${this.player.xp} / ${this.getXpNeed()} XP`;
             }
 
+            isModeUnlocked(index) {
+                if (index === 0) return true;
+                return (this.player.progress[MODES[index].id] || 1) > 1 ||
+                    (this.player.progress[MODES[index - 1].id] || 1) >= 11;
+            }
+
+            continueGame() {
+                if (this.startupPending) return;
+                let index = 0;
+                while (index + 1 < MODES.length && this.isModeUnlocked(index + 1)) index++;
+                this.startGame(index);
+            }
+
             renderMenu() {
                 this.updateDailyState(false);
                 
                 const banner = document.getElementById('dailyBanner');
+                banner.style.display = (this.player.progress[MODES[0].id] || 1) >= 11 ? 'flex' : 'none';
+                const playButton = document.getElementById('playButton');
+                playButton.disabled = this.startupPending;
+                playButton.textContent = this.startupPending ? 'Загрузка прогресса…' :
+                    (this.player.stats.levelsCompleted > 0 ? 'Продолжить игру' : 'Начать игру');
                 document.getElementById('dailyStreak').innerText = `${this.player.daily.streak} 🔥`;
                 if (this.player.daily.stagesCompleted >= 3) {
                     banner.classList.add('completed');
@@ -1345,15 +1416,18 @@
                 const container = document.getElementById('modesContainer');
                 container.innerHTML = MODES.map((m, i) => {
                     let lvl = this.player.progress[m.id] || 1;
+                    const unlocked = this.isModeUnlocked(i);
+                    if (!unlocked && i > 0 && !this.isModeUnlocked(i - 1)) return '';
+                    const lockText = i > 0 ? 'Пройдите 10 уровней «' + MODES[i - 1].name + '»' : '';
                     return `
-                    <div class="diff-card hover:border-${m.color.split('-')[1]}-400 btn-sfx" onclick="game.startGame(${i})">
-                        <div class="mode-level-badge">Ур. ${lvl}</div>
+                    <button type="button" class="diff-card btn-sfx" ${!unlocked || this.startupPending ? 'disabled' : ''} onclick="game.startGame(${i})">
+                        <div class="mode-level-badge">${unlocked ? 'Ур. ' + lvl : '🔒 Закрыто'}</div>
                         <div class="w-10 h-10 md:w-14 md:h-14 ${m.bg} ${m.color} rounded-xl md:rounded-2xl flex items-center justify-center mb-2 md:mb-4 shadow-inner shrink-0">
                             <svg width="24" height="24" class="md:w-[28px] md:h-[28px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="${m.icon}"></path></svg>
                         </div>
                         <h3 class="text-[11px] sm:text-xs md:text-lg font-bold text-slate-800 dark:text-white mb-0.5 md:mb-1 leading-tight truncate w-full px-1">${m.name}</h3>
-                        <p class="text-[9px] md:text-xs text-slate-600 dark:text-slate-300 font-medium leading-tight whitespace-pre-line">${m.desc}</p>
-                    </div>
+                        <p class="text-[9px] md:text-xs text-slate-600 dark:text-slate-300 font-medium leading-tight whitespace-pre-line">${unlocked ? m.desc : lockText}</p>
+                    </button>
                 `}).join('');
             }
 
@@ -1376,6 +1450,7 @@
             }
 
             startGame(modeIndex) {
+                if (this.startupPending || !MODES[modeIndex] || !this.isModeUnlocked(modeIndex)) return;
                 this.isDaily = false;
                 this.currentMode = MODES[modeIndex];
                 this.levelNum = this.player.progress[this.currentMode.id] || 1;
@@ -1383,6 +1458,7 @@
             }
             
             startDaily() {
+                if (this.startupPending || (this.player.progress[MODES[0].id] || 1) < 11) return;
                 this.updateDailyState(true);
                 if (this.player.daily.stagesCompleted >= 3) return; 
                 
@@ -1418,6 +1494,7 @@
             }
 
             nextLevel() {
+                if (this.state !== 'won') return;
                 if (this.isDaily) {
                     if (this.dailyStage < 3) this.startDaily();
                     else this.showMenu();
@@ -1552,13 +1629,14 @@
                 }
                 
                 let numNodes = Math.min(this.currentMode.nodes + Math.floor((effectiveLevel - 1) * nodeGrowthRate), 28);
+                if (this.currentMode.id === 'm2' && this.levelNum <= 3) numNodes = 3 + this.levelNum;
                 
                 if (this.currentMode.chaos || this.isDaily) {
                     let seed = 0;
                     if (this.isDaily) {
                         let todayStr = this.player.daily.date;
                         seed = todayStr.split('').reduce((a, b) => { a = ((a << 5) - a) + b.charCodeAt(0); return a & a }, 0);
-                        seed = seed + this.dailyStage * 999; 
+                        seed = (seed + this.dailyStage * 999) >>> 0;
                     }
                     
                     let rnd = () => {
@@ -1869,6 +1947,8 @@
                 this.canvas.addEventListener('touchstart', onDown, { passive: false });
                 window.addEventListener('touchmove', onMove, { passive: false });
                 window.addEventListener('touchend', onUp);
+                window.addEventListener('touchcancel', onUp);
+                window.addEventListener('blur', onUp);
             }
 
             updatePhysics() {
@@ -2480,13 +2560,13 @@
                     if (window.game.audio && window.game.audio.bgmStarted && window.game.audio.musicVol > 0) {
                         window.game.audio.bgm.play().catch(e => {});
                     }
-                    window.game.syncFromCloud();
+                    window.game.initializeVK();
                 }
             }
         });
 
         window.addEventListener('focus', () => {
-            if (window.game && window.game.vkInitialized) {
+            if (window.game) {
                 window.game.syncFromCloud();
             }
         });
@@ -2497,34 +2577,11 @@
             }
         });
 
-        window.onload = async () => {
+        document.addEventListener('DOMContentLoaded', () => {
             window.game = new Game();
-            
-            if (window.vkBridge) {
-                try {
-                    await vkBridge.send('VKWebAppInit');
-                    window.game.vkInitialized = true;
-                    
-                    // Загружаем и объединяем прогресс из облака VK ДО любой записи в VKWebAppStorageSet
-                    await window.game.syncFromCloud();
-                    
-                    if (!window.game.player.isPremium) {
-                        vkBridge.send('VKWebAppShowBannerAd', { banner_location: 'bottom' })
-                            .then(data => { 
-                                if(data.result) {
-                                    window.game.hasBanner = true; 
-                                    window.game.resize(); 
-                                }
-                            }).catch(() => {});
-                    }
-                } catch(e) {
-                    console.warn("VK API Init/Storage Warning:", e);
-                    window.game.cloudSyncComplete = true;
-                }
-            } else {
-                window.game.cloudSyncComplete = true;
-            }
-        };
+            window.game.initializeVK();
+            window.addEventListener('online', () => window.game.initializeVK());
+        });
     </script>
 </body>
 </html>

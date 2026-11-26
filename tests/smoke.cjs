@@ -1,0 +1,99 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.resolve(__dirname, '..');
+const html = fs.readFileSync(path.join(root,'index.html'),'utf8');
+const context = {window:{addEventListener(){},vkBridge:{}}, document:{addEventListener(){},hidden:false}, console:{warn(){}}, URLSearchParams, location:{search:''}, setTimeout, clearTimeout, Audio:class{}, localStorage:{getItem(){return null},setItem(){}}};
+vm.createContext(context);
+for (const match of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)) vm.runInContext(match[1],context);
+vm.runInContext('this.Game = Game; this.MODES = MODES; this.KEY = STORAGE_KEY;',context);
+function player(overrides={}) { return Object.assign(context.Game.prototype.getDefaultPlayer(),overrides); }
+function game(data=player()) {
+ const g = Object.create(context.Game.prototype);
+ Object.assign(g,{player:data,state:'playing',localStorageKey:context.KEY+'_42',inVK:true,vkInitialized:true,cloudSyncComplete:false,startupPending:false,isSavingToCloud:false,pendingCloudData:null,retryDelay:1500});
+ for(const name of ['updateUIPlayer','renderMenu','applySettingsToUI','updateDailyState']) g[name]=()=>{};
+ g.setSyncStatus=(message)=>g.status=message;
+ g.scheduleSyncRetry=()=>g.retryScheduled=true;
+ return g;
+}
+test('all local media and entrypoint resources exist with exact filename case',()=>{
+ const paths=[...html.matchAll(/(?:src=|url\()\s*['"]([^'"()]+)['"]/g)].map(m=>m[1]);
+ paths.push(...[...html.matchAll(/['"]([^'"\n]+\.(?:mp3|wav|png))['"]/g)].map(m=>m[1]));
+ paths.push('assets/ui.css');
+ for(const path of paths.filter(x=>!x.startsWith('http')&&!x.includes('${'))) assert.ok(fs.existsSync(root+'/'+path) && fs.readdirSync(require('node:path').dirname(root+'/'+path)).includes(require('node:path').basename(path)),path);
+ assert.equal((html.match(/<script[^>]+src="https:/g)||[]).length,0);
+});
+test('new user unlocks each mode only after ten previous levels; existing access survives',()=>{
+ const g=game();
+ assert.equal(g.isModeUnlocked(0),true);
+ for(let i=1;i<context.MODES.length;i++) assert.equal(g.isModeUnlocked(i),false);
+ g.player.progress.m2=10; assert.equal(g.isModeUnlocked(1),false);
+ g.player.progress.m2=11; assert.equal(g.isModeUnlocked(1),true);
+ assert.equal(g.isModeUnlocked(2),false);
+ g.player.progress.m3=11; assert.equal(g.isModeUnlocked(2),true);
+ g.player.progress.m11=4; assert.equal(g.isModeUnlocked(8),true);
+});
+test('locked game and premature next-level calls cannot bypass progression',()=>{
+ const g=game(); let started=false;
+ g.checkTutorialAndStart=()=>started=true;
+ g.startGame(1); assert.equal(started,false);
+ g.startGame(0); assert.equal(started,true);
+ g.nextLevel(); assert.equal(g.levelNum,1);
+});
+test('failed or malformed cloud reads never authorize cloud writes', async()=>{
+ for(const response of [()=>Promise.reject(Error('offline')),async()=>({}),async()=>({keys:[{key:context.KEY,value:'{broken'}]})]) {
+  const g=game(); let writes=0;
+  g.bridgeSend=async(method)=>method==='VKWebAppStorageGet'?response():(writes++,{result:true});
+  await g.syncFromCloud();
+  g.savePlayer(true); await g.flushCloudSave();
+  assert.equal(writes,0); assert.equal(g.cloudSyncComplete,false); assert.ok(g.retryScheduled);
+ }
+});
+test('progress, XP, settings and achievements transfer to a clean second platform',async()=>{
+ let cloud='';
+ const bridge=async(method,params)=>method==='VKWebAppStorageGet'?{keys:[{key:context.KEY,value:cloud}]}:(cloud=params.value,{result:true});
+ const desktop=game(player({level:4,xp:25,progress:{m2:11,m3:5},achievements:{first_steps:true},settings:{music:0,sound:75,theme:'light'}}));
+ desktop.bridgeSend=bridge;
+ await desktop.syncFromCloud(); await desktop.flushCloudSave();
+ const phone=game(); phone.bridgeSend=bridge;
+ await phone.syncFromCloud(); await phone.flushCloudSave();
+ assert.equal(phone.player.progress.m2,11); assert.equal(phone.player.progress.m3,5);
+ assert.equal(phone.player.level,4); assert.equal(phone.player.settings.music,0);
+ assert.equal(phone.player.achievements.first_steps,true); assert.ok(phone.isModeUnlocked(1));
+ assert.ok(Buffer.byteLength(cloud)<4096);
+});
+test('write failure retains latest pending data and retries without dropping it',async()=>{
+ const g=game(); g.cloudSyncComplete=true;
+ g.pendingCloudData='first'; g.bridgeSend=async()=>{throw Error('offline')};
+ await g.flushCloudSave(); assert.equal(g.pendingCloudData,'first'); assert.ok(g.retryScheduled);
+ g.pendingCloudData='latest'; let sent;
+ g.bridgeSend=async(method,params)=>{sent=params.value;return {result:true}};
+ await g.flushCloudSave(); assert.equal(sent,'latest'); assert.equal(g.pendingCloudData,null);
+});
+test('read refreshes coalesce and merge newer progress before writing',async()=>{
+ const g=game(player({progress:{m2:3}})); let reads=0; let release;
+ const pending=new Promise(resolve=>release=resolve);
+ g.bridgeSend=async(method)=>{if(method==='VKWebAppStorageGet'){reads++; await pending;return {keys:[{key:context.KEY,value:JSON.stringify(player({progress:{m2:12}}))}]}}return {result:true}};
+ const a=g.syncFromCloud(),b=g.syncFromCloud();
+ g.player.progress.m3=3; g.savePlayer(); release(); await Promise.all([a,b]);
+ assert.equal(reads,1); assert.equal(g.player.progress.m2,12); assert.equal(g.player.progress.m3,3);
+});
+test('new reset wins over old progress even if old platform later saved its settings',()=>{
+ const g=game();
+ const reset=player({resetTimestamp:200,updatedAt:250});
+ const old=player({updatedAt:300,progress:{m2:40}});
+ assert.equal(g.mergePlayerData(old,reset).progress.m2,1);
+ assert.equal(g.mergePlayerData(reset,old).progress.m2,1);
+});
+test('one VK account never loads the shared cache of another account',()=>{
+ const g=game(); const requested=[];
+ context.localStorage.getItem=key=>{requested.push(key);return null};
+ g.loadLocalPlayer(); assert.deepEqual(requested,[context.KEY+'_42']);
+});
+test('invalid volume values are normalized',()=>{
+ const g=game(); const p=g.normalizePlayer(player({settings:{music:400,sound:'invalid'}}));
+ assert.equal(p.settings.music,100);assert.equal(p.settings.sound,50);
+});
+
