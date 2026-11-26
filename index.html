@@ -33,7 +33,7 @@
             background-position: center, center;
             background-repeat: no-repeat, no-repeat;
             font-family: 'Inter', sans-serif;
-            touch-action: none; 
+            touch-action: manipulation;
             max-width: 100vw;
             overflow-x: hidden;
             color: #0F172A;
@@ -253,7 +253,7 @@
                 grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
                 gap: 16px;
                 padding: 0 0 20px 0;
-                align-content: center;
+                align-content: start;
             }
         }
 
@@ -398,6 +398,15 @@
         }
         .diff-card.locked { opacity: .6; cursor: not-allowed; }
         .diff-card.locked:hover { transform: none; }
+        .screen { height: 100%; height: 100dvh; touch-action: pan-y; transition: opacity .3s ease, visibility .3s ease; }
+        .diff-cards, .modal-content { touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+        .menu-container, .diff-cards, .modal-content { scrollbar-width: none; -ms-overflow-style: none; }
+        .menu-container::-webkit-scrollbar, .diff-cards::-webkit-scrollbar, .modal-content::-webkit-scrollbar { display: none; width: 0; height: 0; }
+        .modal-content { max-height: calc(100% - max(16px, env(safe-area-inset-top)) - max(16px, env(safe-area-inset-bottom))); }
+        @media (max-height: 520px) {
+            .menu-container { overflow-y: auto; touch-action: pan-y; }
+            .diff-cards { flex: 1 0 auto; overflow-y: visible; }
+        }
     </style>
 </head>
 <body class="dark">
@@ -1399,8 +1408,8 @@
             }
 
             isModeUnlocked(index) {
-                return index === 0 || Boolean(MODES[index] &&
-                    (this.player.progress[MODES[index - 1].id] || 1) >= 11);
+                return Number.isInteger(index) && index >= 0 && index < MODES.length &&
+                    MODES.slice(0, index).every(mode => (this.player.progress[mode.id] || 1) >= 11);
             }
 
             getNextModeOffer() {
@@ -1414,15 +1423,14 @@
                 const button = document.getElementById('nextModeBtn');
                 button.style.display = next >= 0 ? 'block' : 'none';
                 if (next >= 0) {
-                    const level = this.player.progress[MODES[next].id] || 1;
-                    button.textContent = 'Открыт режим «' + MODES[next].name + '»! Перейти · Ур. ' + level;
+                    button.textContent = 'Перейти на «' + MODES[next].name + '» режим';
                 }
             }
 
             startNextMode() {
                 if (this.state !== 'won') return;
                 const next = this.getNextModeOffer();
-                if (next >= 0) this.startGame(next);
+                if (next >= 0) this.startGame(next, true);
             }
 
             renderMenu() {
@@ -1444,13 +1452,13 @@
                     const unlocked = this.isModeUnlocked(i);
                     const lockHint = i > 0 ? 'Пройдите 10 уровней «' + MODES[i - 1].name + '»' : '';
                     return `
-                    <div class="diff-card hover:border-${m.color.split('-')[1]}-400 btn-sfx ${unlocked ? '' : 'locked'}" role="button" tabindex="0" aria-disabled="${!unlocked}" title="${unlocked ? m.name : lockHint}" onclick="game.startGame(${i})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();game.startGame(${i})}">
+                    <div class="diff-card hover:border-${m.color.split('-')[1]}-400 btn-sfx ${unlocked ? '' : 'locked'}" role="button" tabindex="0" aria-disabled="${!unlocked}" onclick="game.startGame(${i})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();game.startGame(${i})}">
                         <div class="mode-level-badge">${unlocked ? 'Ур. ' + lvl : '🔒'}</div>
                         <div class="w-10 h-10 md:w-14 md:h-14 ${m.bg} ${m.color} rounded-xl md:rounded-2xl flex items-center justify-center mb-2 md:mb-4 shadow-inner shrink-0">
                             <svg width="24" height="24" class="md:w-[28px] md:h-[28px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="${m.icon}"></path></svg>
                         </div>
                         <h3 class="text-[11px] sm:text-xs md:text-lg font-bold text-slate-800 dark:text-white mb-0.5 md:mb-1 leading-tight truncate w-full px-1">${m.name}</h3>
-                        <p class="text-[9px] md:text-xs text-slate-600 dark:text-slate-300 font-medium leading-tight whitespace-pre-line">${m.desc}</p>
+                        <p class="text-[9px] md:text-xs text-slate-600 dark:text-slate-300 font-medium leading-tight whitespace-pre-line">${unlocked ? m.desc : lockHint}</p>
                     </div>
                 `}).join('');
             }
@@ -1473,11 +1481,11 @@
                 this.renderMenu();
             }
 
-            startGame(modeIndex) {
+            startGame(modeIndex, fromFirstLevel = false) {
                 if (this.startupPending || !MODES[modeIndex] || !this.isModeUnlocked(modeIndex)) return;
                 this.isDaily = false;
                 this.currentMode = MODES[modeIndex];
-                this.levelNum = this.player.progress[this.currentMode.id] || 1;
+                this.levelNum = fromFirstLevel ? 1 : (this.player.progress[this.currentMode.id] || 1);
                 this.checkTutorialAndStart();
             }
             
@@ -1523,9 +1531,7 @@
                     if (this.dailyStage < 3) this.startDaily();
                     else this.showMenu();
                 } else {
-                    this.levelNum = Math.max(this.levelNum + 1, this.player.progress[this.currentMode.id] || 1);
-                    this.player.progress[this.currentMode.id] = this.levelNum;
-                    this.savePlayer(true);
+                    this.levelNum++;
                     this.startLevel();
                 }
             }
@@ -1536,6 +1542,11 @@
             }
 
             resize() {
+                const oldWidth = this.width;
+                const oldTop = this.TOP_UI_BOUNDARY;
+                const oldBottom = this.BOTTOM_UI_BOUNDARY;
+                const elasticLengths = new Map((this.edges || []).filter(e => e.type === 'elastic').map(e =>
+                    [e, Math.hypot(this.nodes[e.from].x - this.nodes[e.to].x, this.nodes[e.from].y - this.nodes[e.to].y)]));
                 const dpr = window.devicePixelRatio || 1;
                 this.width = window.innerWidth;
                 this.height = window.innerHeight;
@@ -1548,15 +1559,29 @@
                 this.nodeRadius = Math.max(14, Math.min(24, this.width / 30));
                 this.TOP_UI_BOUNDARY = Math.max(100, Math.min(150, this.height * 0.18));
                 this.BOTTOM_UI_BOUNDARY = this.height - (this.hasBanner ? 80 : 20); 
+                const scaleX = oldWidth ? this.width / oldWidth : 1;
+                const scaleY = oldBottom > oldTop ? (this.BOTTOM_UI_BOUNDARY - this.TOP_UI_BOUNDARY) / (oldBottom - oldTop) : 1;
+                const mapY = y => this.TOP_UI_BOUNDARY + (y - oldTop) * scaleY;
+                this.draggedNode = null;
+                if (this.audio) this.audio.setStretchSound(false);
+                if (oldWidth && this.walls) this.walls.forEach(w => {
+                    w.x *= scaleX; w.y = mapY(w.y); w.w *= scaleX; w.h *= scaleY;
+                });
                 
                 if (this.nodes) {
                     this.nodes.forEach(n => {
+                        if (oldWidth) { n.x *= scaleX; n.y = mapY(n.y); }
                         n.x = Math.max(this.nodeRadius + 5, Math.min(this.width - this.nodeRadius - 5, n.x));
                         n.y = Math.max(this.TOP_UI_BOUNDARY + this.nodeRadius, Math.min(this.BOTTOM_UI_BOUNDARY - this.nodeRadius, n.y));
                         n.targetX = n.x;
                         n.targetY = n.y;
+                        n.baseX = n.x; n.baseY = n.y;
                     });
                 }
+                if (oldWidth) elasticLengths.forEach((length, e) => {
+                    if (length > 0) e.maxLength *= Math.hypot(this.nodes[e.from].x - this.nodes[e.to].x,
+                        this.nodes[e.from].y - this.nodes[e.to].y) / length;
+                });
             }
 
             distToSegment(p, v, w) {

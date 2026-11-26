@@ -39,9 +39,12 @@ test('level ten offers the next mode from its own first level',()=>{
  const g=game();g.currentMode=context.MODES[0];g.levelNum=9;g.state='won';g.isDaily=false;
  assert.equal(g.getNextModeOffer(),-1);
  g.levelNum=10;g.player.progress.m2=11;
+ g.player.progress.m3=3;
  assert.equal(g.getNextModeOffer(),1);
  let started=false;g.checkTutorialAndStart=()=>started=true;
  g.startNextMode();assert.equal(started,true);assert.equal(g.currentMode.id,'m3');assert.equal(g.levelNum,1);
+ g.state='won';g.startLevel=()=>{};g.nextLevel();assert.equal(g.levelNum,2);
+ assert.equal(g.player.progress.m3,3);
  g.levelNum=10;g.currentMode=context.MODES.at(-1);assert.equal(g.getNextModeOffer(),-1);
  g.currentMode=context.MODES[0];g.isDaily=true;assert.equal(g.getNextModeOffer(),-1);
 });
@@ -51,6 +54,32 @@ test('all ten cards remain visible, including all locked modes',()=>{
  context.Game.prototype.renderMenu.call(g);
  assert.equal((elements.modesContainer.innerHTML.match(/role="button"/g)||[]).length,10);
  assert.equal((elements.modesContainer.innerHTML.match(/aria-disabled="true"/g)||[]).length,9);
+ assert.equal(elements.modesContainer.innerHTML.includes('title='),false);
+ assert.ok(elements.modesContainer.innerHTML.includes('Пройдите 10 уровней «Путаница»'));
+ assert.equal(elements.modesContainer.innerHTML.includes(context.MODES[1].desc),false);
+ g.player.progress.m2=11;context.Game.prototype.renderMenu.call(g);
+ assert.ok(elements.modesContainer.innerHTML.includes(context.MODES[1].desc));
+});
+test('all nine unlock boundaries require the entire previous chain',()=>{
+ const g=game();
+ for(let i=0;i<context.MODES.length-1;i++){
+  g.player.progress[context.MODES[i].id]=10;assert.equal(g.isModeUnlocked(i+1),false);
+  g.player.progress[context.MODES[i].id]=11;assert.equal(g.isModeUnlocked(i+1),true);
+ }
+ g.player.progress.m2=1;for(let i=1;i<context.MODES.length;i++)assert.equal(g.isModeUnlocked(i),false);
+});
+test('PC, Android and iOS share mode progress through the same VK storage key',async()=>{
+ let remote='';const keys=[];
+ const bridge=async(method,params)=>{keys.push(method==='VKWebAppStorageGet'?params.keys[0]:params.key);return method==='VKWebAppStorageGet'?{keys:[{key:context.KEY,value:remote}]}:(remote=params.value,{result:true});};
+ const pc=game(),android=game(),ios=game();
+ for(const g of [pc,android,ios])g.bridgeSend=bridge;
+ await pc.syncFromCloud();pc.player.progress.m2=11;pc.savePlayer();await pc.flushCloudSave();
+ await android.syncFromCloud();assert.equal(android.player.progress.m2,11);
+ android.player.progress.m3=11;android.savePlayer();await android.flushCloudSave();
+ await ios.syncFromCloud();assert.equal(ios.isModeUnlocked(2),true);
+ ios.player.progress.m4=4;ios.savePlayer();await ios.flushCloudSave();
+ await pc.syncFromCloud();assert.equal(pc.player.progress.m4,4);
+ assert.ok(keys.every(key=>key===context.KEY));
 });
 test('locked game and premature next-level calls cannot bypass progression',()=>{
  const g=game(); let started=false;
@@ -112,5 +141,17 @@ test('one VK account never loads the shared cache of another account',()=>{
 test('invalid volume values are normalized',()=>{
  const g=game(); const p=g.normalizePlayer(player({settings:{music:400,sound:'invalid'}}));
  assert.equal(p.settings.music,100);assert.equal(p.settings.sound,50);
+});
+test('rotation keeps nodes and walls in the playable area and preserves elastic strain',()=>{
+ const g=game();Object.assign(g,{width:390,height:844,TOP_UI_BOUNDARY:150,BOTTOM_UI_BOUNDARY:824,hasBanner:false,
+ canvas:{style:{}},ctx:{scale(){}},audio:{setStretchSound(){}},walls:[{x:100,y:250,w:40,h:100}],
+ nodes:[{x:80,y:250},{x:300,y:600}],edges:[{from:0,to:1,type:'elastic',maxLength:700}]});
+ context.window.innerWidth=844;context.window.innerHeight=390;context.window.devicePixelRatio=3;
+ const before=Math.hypot(220,350)/700;g.resize();
+ assert.equal(g.canvas.width,844*3);assert.equal(g.canvas.height,390*3);
+ for(const n of g.nodes){assert.ok(n.y>=g.TOP_UI_BOUNDARY);assert.ok(n.y<=g.BOTTOM_UI_BOUNDARY);assert.equal(n.x,n.targetX);}
+ const w=g.walls[0];assert.ok(w.y>=g.TOP_UI_BOUNDARY&&w.y+w.h<=g.BOTTOM_UI_BOUNDARY);
+ const after=Math.hypot(g.nodes[0].x-g.nodes[1].x,g.nodes[0].y-g.nodes[1].y)/g.edges[0].maxLength;
+ assert.ok(Math.abs(before-after)<1e-10);
 });
 
