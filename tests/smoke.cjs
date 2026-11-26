@@ -25,7 +25,7 @@ test('all local media and entrypoint resources exist with exact filename case',(
  for(const path of paths.filter(x=>!x.startsWith('http')&&!x.includes('${'))) assert.ok(fs.existsSync(root+'/'+path) && fs.readdirSync(require('node:path').dirname(root+'/'+path)).includes(require('node:path').basename(path)),path);
  assert.equal((html.match(/<script[^>]+src="https:/g)||[]).length,0);
 });
-test('new user unlocks each mode only after ten previous levels; existing access survives',()=>{
+test('each mode unlocks only after ten previous levels',()=>{
  const g=game();
  assert.equal(g.isModeUnlocked(0),true);
  for(let i=1;i<context.MODES.length;i++) assert.equal(g.isModeUnlocked(i),false);
@@ -33,7 +33,24 @@ test('new user unlocks each mode only after ten previous levels; existing access
  g.player.progress.m2=11; assert.equal(g.isModeUnlocked(1),true);
  assert.equal(g.isModeUnlocked(2),false);
  g.player.progress.m3=11; assert.equal(g.isModeUnlocked(2),true);
- g.player.progress.m11=4; assert.equal(g.isModeUnlocked(8),true);
+ g.player.progress.m11=4; assert.equal(g.isModeUnlocked(8),false);
+});
+test('level ten offers the next mode from its own first level',()=>{
+ const g=game();g.currentMode=context.MODES[0];g.levelNum=9;g.state='won';g.isDaily=false;
+ assert.equal(g.getNextModeOffer(),-1);
+ g.levelNum=10;g.player.progress.m2=11;
+ assert.equal(g.getNextModeOffer(),1);
+ let started=false;g.checkTutorialAndStart=()=>started=true;
+ g.startNextMode();assert.equal(started,true);assert.equal(g.currentMode.id,'m3');assert.equal(g.levelNum,1);
+ g.levelNum=10;g.currentMode=context.MODES.at(-1);assert.equal(g.getNextModeOffer(),-1);
+ g.currentMode=context.MODES[0];g.isDaily=true;assert.equal(g.getNextModeOffer(),-1);
+});
+test('all ten cards remain visible, including all locked modes',()=>{
+ const g=game();const elements={};
+ context.document.getElementById=id=>elements[id]??=( {style:{},classList:{add(){},remove(){}},innerHTML:''} );
+ context.Game.prototype.renderMenu.call(g);
+ assert.equal((elements.modesContainer.innerHTML.match(/role="button"/g)||[]).length,10);
+ assert.equal((elements.modesContainer.innerHTML.match(/aria-disabled="true"/g)||[]).length,9);
 });
 test('locked game and premature next-level calls cannot bypass progression',()=>{
  const g=game(); let started=false;
